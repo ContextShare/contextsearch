@@ -1,0 +1,25 @@
+{
+  "name": "@contextshare/contextsearch",
+  "version": "0.1.0",
+  "description": "Fuse preauthorized keyword and related-session rankings and reconcile exact counts.",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "exports": {
+    ".": "./src/index.mjs",
+    "./component.json": "./component.json"
+  },
+  "files": [
+    "src",
+    "component.json"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ContextShare/contextsearch.git"
+  }
+}

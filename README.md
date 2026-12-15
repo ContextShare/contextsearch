@@ -1,0 +1,77 @@
+# @contextshare/contextsearch
+
+Version 0.1.0 is a zero-dependency ES module for Node.js 22. It combines
+keyword and related session rankings and calculates an exact union count
+when the search provider supplies enough information.
+
+Pass only opaque IDs and counts that the caller has authorized for the same
+query and visibility scope. The package has no network, storage or permission
+checks. Core still retrieves candidates, enforces filters, checks visibility
+again before displaying results and supplies titles and excerpts.
+
+## Example
+
+```js
+import { fuseSessionRanks, exactUnionCount } from '@contextshare/contextsearch';
+
+const keywordIds = ['alpha', 'shared'];
+const relatedIds = ['beta', 'shared'];
+const ranked = fuseSessionRanks(keywordIds, relatedIds);
+// ['shared', 'alpha', 'beta']
+
+const total = exactUnionCount({
+  keywordTotal: { value: 125, relation: 'eq' },
+  relatedIds,
+  overlap: 1,
+});
+// 126 matches across all pages
+```
+
+## API and limits
+
+Both functions accept dense arrays of up to 30 IDs per source. Each ID is a
+nonblank string of at most 256 UTF-16 code units. Matching preserves case,
+spacing and Unicode representation. Neither function modifies its inputs.
+
+### `fuseSessionRanks(keywordIds, relatedIds)`
+
+Supply best-first lists. Pass `[]` for an unused source, including related
+hits when the query requires an exact phrase. Each occurrence adds
+`1 / (60 + rank)` to the ID's score, starting at rank 1 in each list.
+Repeated IDs contribute at each position, matching core's ranking behavior.
+The returned array contains each ID once, highest score first. Ties follow
+first appearance, scanning keyword IDs before related IDs. The result can
+contain up to 60 IDs. Core applies the 20-hit display limit.
+
+### `exactUnionCount({ keywordTotal, relatedIds, overlap, partial })`
+
+Supply the full keyword total as `{ value, relation: 'eq' }`. The required
+`relatedIds` list contains all retrieved related hits. `overlap` counts the
+distinct related IDs that also match **any keyword page**. A match on a later
+page still counts toward overlap. The result is the keyword total plus the
+number of distinct related IDs outside that set.
+
+- Return value `0` means a known empty union. An empty related list permits
+  omitting `overlap`.
+- The function returns `null` for a missing or null keyword total, a lower
+  bound (`relation: 'gte'`), or missing or null overlap with related hits.
+  Set `partial: true` for a timeout, shard failure or other incomplete result
+  to return `null` even when a provider reports an exact total. It defaults
+  to `false`.
+- All supplied counts and the result must be nonnegative safe integers.
+  Overlap cannot exceed either the distinct related count or an exact
+  keyword total. Invalid types or relations throw `TypeError`. Invalid
+  lengths, impossible counts and overflow throw `RangeError`.
+
+## Offline tests
+
+Run `node --test test/index.test.mjs` from the checkout. The tests use
+synthetic IDs and Node's built-in test runner. No package install, credentials
+or search services are required.
+
+## Core references
+
+The compatibility baseline is ContextShare core revision `9b10374`. See the
+[ranking and full-set count logic](https://github.com/ContextShare/contextshare/blob/9b1037404875e1553bf2bfd9dd07302c06ead25f/src/lib/session-search.ts),
+[visibility and page handling](https://github.com/ContextShare/contextshare/blob/9b1037404875e1553bf2bfd9dd07302c06ead25f/src/lib/search-catalog.ts)
+and [scoped search behavior](https://github.com/ContextShare/contextshare/blob/9b1037404875e1553bf2bfd9dd07302c06ead25f/docs/scoped-search.md).
