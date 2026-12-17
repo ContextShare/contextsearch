@@ -75,3 +75,11 @@ The compatibility baseline is ContextShare core revision `9b10374`. See the
 [ranking and full-set count logic](https://github.com/ContextShare/contextshare/blob/9b1037404875e1553bf2bfd9dd07302c06ead25f/src/lib/session-search.ts),
 [visibility and page handling](https://github.com/ContextShare/contextshare/blob/9b1037404875e1553bf2bfd9dd07302c06ead25f/src/lib/search-catalog.ts)
 and [scoped search behavior](https://github.com/ContextShare/contextshare/blob/9b1037404875e1553bf2bfd9dd07302c06ead25f/docs/scoped-search.md).
+
+### Delivery
+
+Jenkins runs the package tests offline and publishes the verified npm archive,
+source and SHA-256 manifest to the private Linux worker registry keyed by full
+Git commit. A successful job triggers the core integration pipeline through
+its Jenkins upstream subscription. The application checks the current main
+revision again before deployment. Package publication alone never deploys.
