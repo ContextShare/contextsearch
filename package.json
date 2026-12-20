@@ -1,7 +1,7 @@
 {
   "name": "@contextshare/contextsearch",
-  "version": "0.1.0",
-  "description": "Fuse preauthorized keyword and related-session rankings and reconcile exact counts.",
+  "version": "0.2.0",
+  "description": "Search owns enhanced results, suggestions, index status, the task index, ranking and the OpenSearch worker.",
   "private": true,
   "type": "module",
   "engines": {

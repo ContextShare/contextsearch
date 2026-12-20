@@ -1,6 +1,6 @@
 {
   "id": "contextsearch",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "contract": "search.fusion.v1",
   "core": ">=0.4.34 <0.5.0",
   "scopes": [],
@@ -9,5 +9,9 @@
     "exactUnionCount"
   ],
   "health": "Import the packed module and check the listed functions.",
-  "disabled": "Keep the core search ranking and return authorized keyword results."
+  "disabled": "Keep the core search ranking and return authorized keyword results.",
+  "integration": {
+    "contract": "contextshare.host.v1",
+    "core": ">=0.4.52 <0.5.0"
+  }
 }
