@@ -69,8 +69,17 @@ describe.skipIf(!enabled)('Core component catalog (isolated PostgreSQL)', () => 
     await raw`INSERT INTO rule_nodes(id,owner_id,project_id,repository,task_id,kind)
       VALUES (${rule},'owner','repo','git:example.org/name/repo','job','addition')`;
     await raw`INSERT INTO rule_bodies(owner_id,digest,body) VALUES ('owner',repeat('f',64),'Needle private rule')`;
-    await raw`INSERT INTO rule_revisions(owner_id,node_id,revision,title,state,digest,rationale)
-      VALUES ('owner',${rule},1,'Instruction','draft',repeat('f',64),'example')`;
+    // ContextShare 0.4.60 requires a condition on each revision. Continue
+    // testing the package on supported earlier hosts during rollout.
+    const [schema]=await raw`SELECT 1 FROM information_schema.columns
+      WHERE table_schema='public' AND table_name='rule_revisions' AND column_name='applicability'`;
+    if (schema) {
+      await raw`INSERT INTO rule_revisions(owner_id,node_id,revision,title,state,digest,rationale,applicability)
+        VALUES ('owner',${rule},1,'Instruction','draft',repeat('f',64),'example','When working on the search index.')`;
+    } else {
+      await raw`INSERT INTO rule_revisions(owner_id,node_id,revision,title,state,digest,rationale)
+        VALUES ('owner',${rule},1,'Instruction','draft',repeat('f',64),'example')`;
+    }
   }, 30000);
   afterAll(async () => {
     vi.unstubAllEnvs();
