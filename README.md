@@ -8,7 +8,7 @@ The full application imports the reviewed [host sources](src/host) and their
 tests from the versioned package. The core build verifies every destination
 and checksum before compiling. Host modules run inside the authenticated
 application with its existing database, authorization and audit boundaries.
-The plain build excludes these modules. Core 0.4.80 or newer in the 0.4
+The plain build excludes these modules. Core 0.4.84 or newer in the 0.4
 series supports this integration.
 
 The original implementation and history through
@@ -19,7 +19,7 @@ tests from the packaged sources against a disposable database.
 
 ## Library entry point
 
-Version 0.2.4 is a zero-dependency ES module for Node.js 22. It combines
+Version 0.2.5 is a zero-dependency ES module for Node.js 22. It combines
 keyword and related session rankings and calculates an exact union count
 when the search provider supplies enough information.
 
@@ -27,6 +27,8 @@ Pass only opaque IDs and counts that the caller has authorized for the same
 query and visibility scope. The ranking library has no network, storage or permission
 checks. The host retrieves candidates, enforces filters, checks visibility
 again before displaying results and supplies titles and excerpts.
+Results and suggestions clear when the query or account changes. If one
+category is unavailable, other counts remain visible while you retry.
 
 ## Example
 
