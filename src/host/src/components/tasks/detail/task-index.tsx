@@ -2,9 +2,10 @@
 
 import { useEffect, useState } from 'react';
 import { Pager } from '@cdk/pager';
+import { useVisibleRead } from '@cdk/visible-read';
 import { button as action } from '@cdk/styles';
 import { RefreshCw } from 'lucide-react';
-import { csrfCookie, uiAuthHeaders } from '@/lib/client-auth';
+import { uiAuthHeaders } from '@/lib/client-auth';
 import type { TaskIndexPage } from '@/lib/task-search-index';
 
 export function TaskIndex({taskId}: {taskId: string}) {
@@ -13,35 +14,32 @@ export function TaskIndex({taskId}: {taskId: string}) {
 
 function IndexPage({taskId}: {taskId: string}) {
   const [page, setPage] = useState(1);
-  const [nonce, update] = useState(0);
-  const [data, setData] = useState<TaskIndexPage | null>(null);
-  const [error, setError] = useState(false);
+  const url = '/api/v1/search/task-index?' + new URLSearchParams({task_id: taskId, page: String(page)});
+  const { data: snapshot, loading, failed, refresh } = useVisibleRead<TaskIndexPage>(url, async signal => {
+    const headers = uiAuthHeaders();
+    const response = await fetch(url, {signal, headers, cache: 'no-store', redirect: 'error'});
+    if (!response.ok) throw Error();
+    const data: TaskIndexPage = await response.json();
+    if (data.taskId !== taskId || data.page !== page || !Array.isArray(data.rows)) throw Error();
+    return { data, current() {
+      const now = uiAuthHeaders();
+      return !!headers['X-PCP-CSRF'] && headers['X-PCP-CSRF'] === now['X-PCP-CSRF'] &&
+        headers.Authorization === now.Authorization;
+    } };
+  });
+  const reset = page > 1 && snapshot?.rows.length === 0;
   useEffect(() => {
-    const controller = new AbortController();
-    const csrf = csrfCookie();
-    const query = new URLSearchParams({task_id: taskId, page: String(page)});
-    setData(null);
-    setError(false);
-    fetch('/api/v1/search/task-index?' + query, {signal: controller.signal, headers: uiAuthHeaders(), cache: 'no-store', redirect: 'error'})
-      .then(async response => {
-        if (!response.ok) throw Error();
-        const snapshot: TaskIndexPage = await response.json();
-        if (!csrf || csrf !== csrfCookie() || snapshot.taskId !== taskId || snapshot.page !== page) throw Error();
-        if (!controller.signal.aborted) {
-          if (page > 1 && !snapshot.rows.length) setPage(1);
-          else setData(snapshot);
-        }
-      }).catch(() => { if (!controller.signal.aborted) setError(true); });
-    return () => controller.abort();
-  }, [taskId, page, nonce]);
+    if (reset) setPage(1);
+  }, [reset]);
+  const data = reset ? undefined : snapshot;
 
   return <section aria-label="Task search index" className="min-w-0 space-y-3 text-sm">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <span role="status" className="text-xs text-slate-600 dark:text-slate-300">
         {data ? <>{data.total.toLocaleString()} visible {data.total === 1 ? 'session' : 'sessions'} · Checked {new Date(data.checkedAt).toLocaleTimeString()}</>
-          : error ? 'Could not load the task index. Check your access and try again.' : 'Checking the search index…'}
+          : failed ? 'Could not load the task index. Check your access and try again.' : 'Checking the search index…'}
       </span>
-      <button type="button" className={action} disabled={!data && !error} onClick={() => update(n => n + 1)}>
+      <button type="button" className={action} disabled={loading || reset} onClick={refresh}>
         <RefreshCw aria-hidden size={14} /> Refresh
       </button>
     </div>

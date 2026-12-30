@@ -1,8 +1,9 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { ChevronDown, Database, ExternalLink, RefreshCw } from 'lucide-react';
 import { formatBytes } from '@cdk/format';
+import { useVisibleRead } from '@cdk/visible-read';
 import { uiAuthHeaders } from '@/lib/client-auth';
 import { refreshComponentSettings } from '@/lib/use-component-settings';
 import type { IndexOperations, SearchStatus } from '@/lib/search-status-contract';
@@ -62,50 +63,26 @@ function Operations({data}: {data: IndexOperations}) {
 
 export function SearchIndexStatus() {
   const [expanded, setExpanded] = useState(true);
-  const [version, setVersion] = useState(0);
-  const [status, setStatus] = useState<SearchStatus | 'error' | null>(null);
-  useEffect(() => {
-    const controller = new AbortController();
+  const { data, loading, failed, refresh } = useVisibleRead<SearchStatus>('search-status', async signal => {
     const auth = uiAuthHeaders();
-    let active = true;
-    const timer = window.setTimeout(() => controller.abort(), 9000);
-    async function load() {
-      const response = await fetch('/api/v1/search/status', {
-        cache: 'no-store', redirect: 'error', signal: controller.signal, headers: auth,
-      });
-      const data = await response.json();
-      if (!active) return;
+    function current() {
       const now = uiAuthHeaders();
-      if (auth.Authorization !== now.Authorization || auth['X-PCP-CSRF'] !== now['X-PCP-CSRF'] ||
-          [401,403].includes(response.status) || data.code === 'SEARCH_DISABLED') {
-        refreshComponentSettings();
-        throw new Error();
-      }
-      if (!response.ok || !data.visible || !data.checked_at) throw new Error();
-      setStatus(data);
+      return auth.Authorization === now.Authorization && auth['X-PCP-CSRF'] === now['X-PCP-CSRF'];
     }
-    const refresh = () => {
-      active = false;
-      controller.abort();
-      setStatus(null);
-      if (!document.hidden) setVersion(v => v + 1);
-    };
-    document.addEventListener('visibilitychange', refresh);
-    window.addEventListener('pageshow', refresh);
-    window.addEventListener('storage', refresh);
-    if (!document.hidden) void load().catch(() => { if (active) setStatus('error'); }).finally(() => window.clearTimeout(timer));
-    return () => {
-      active = false;
-      controller.abort();
-      window.clearTimeout(timer);
-      document.removeEventListener('visibilitychange', refresh);
-      window.removeEventListener('pageshow', refresh);
-      window.removeEventListener('storage', refresh);
-    };
-  }, [version]);
+    const response = await fetch('/api/v1/search/status', {
+      cache: 'no-store', redirect: 'error', signal, headers: auth,
+    });
+    const data = await response.json();
+    if (signal.aborted) throw new Error();
+    if (!current() || [401,403].includes(response.status) || data.code === 'SEARCH_DISABLED') {
+      refreshComponentSettings();
+      throw new Error();
+    }
+    if (!response.ok || !data.visible || !data.checked_at) throw new Error();
+    return { data, current };
+  }, { timeoutMs: 9000 });
 
-  const data = status === 'error' ? null : status;
-  const label = !status ? 'Checking index…' : data?.state === 'available' ? 'Responding'
+  const label = loading ? 'Checking index…' : data?.state === 'available' ? 'Responding'
     : data?.state === 'unconfigured' ? 'Not configured' : 'Unavailable';
   const indexed = data?.indexed;
   return <section aria-labelledby="search-index-title"
@@ -121,8 +98,8 @@ export function SearchIndexStatus() {
         </span>
       </div>
       <div className="flex items-center gap-1">
-        <button type="button" aria-label="Refresh index status" title="Refresh index status" disabled={!status}
-          className={button} onClick={() => { setStatus(null); setVersion(v => v + 1); }}>
+        <button type="button" aria-label="Refresh index status" title="Refresh index status" disabled={loading}
+          className={button} onClick={refresh}>
           <RefreshCw size={15} aria-hidden /><span className="hidden sm:inline">Refresh</span>
         </button>
         <button type="button" className={button} aria-expanded={expanded} aria-controls="index-coverage"
@@ -132,7 +109,7 @@ export function SearchIndexStatus() {
       </div>
     </div>
     <div id="index-coverage" hidden={!expanded}>
-      {status === 'error' && <p role="alert" className={muted}>Unable to check index coverage. Refresh to try again.</p>}
+      {failed && <p role="alert" className={muted}>Unable to check index coverage. Refresh to try again.</p>}
       {data && <>
         <dl className="mt-3 grid gap-4 sm:grid-cols-3 sm:gap-6">
           <Coverage label="Indexed sessions" value={indexed?.sessions} total={data.visible.sessions} unit="visible" />
