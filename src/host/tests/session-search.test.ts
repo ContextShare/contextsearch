@@ -2,9 +2,32 @@ import { describe, expect, it, vi, afterEach } from 'vitest';
 import { searchSessions, mergeRanks, lexicalSessionQuery } from '../src/lib/session-search';
 import { parseSearch } from '../src/lib/search-query';
 import { pendingFilter } from '../src/lib/search-completion';
+import { loadSearch } from '../src/components/search-workspace';
 import { passages } from '../search/indexer';
 
 afterEach(() => vi.unstubAllGlobals());
+describe('search results', () => {
+  const query = { q: 'alpha', scope: 'sessions', mode: 'hybrid' } as const;
+  const partial = { counts: { all: null, projects: 2, sessions: null }, categoryErrors: { sessions: 'Unavailable' } };
+  it('keeps sibling counts and the retry reason on a failed category', async () => {
+    const fetch = vi.fn(async () => Response.json(partial, {status: 503}));
+    vi.stubGlobal('fetch', fetch);
+    const signal = new AbortController().signal;
+    await expect(loadSearch(query, signal, {})).resolves.toEqual(partial);
+    expect(fetch).toHaveBeenCalledWith('/api/v1/search', expect.objectContaining({
+      method: 'POST', cache: 'no-store', redirect: 'error', signal, body: JSON.stringify(query),
+    }));
+  });
+  it('does not render results from unrelated errors or incomplete replies', async () => {
+    const fetch = vi.fn().mockResolvedValueOnce(Response.json({...partial, error:'Server failed'}, {status: 500}))
+      .mockResolvedValueOnce(Response.json({error:'Index unavailable'}, {status: 503}));
+    vi.stubGlobal('fetch', fetch);
+    const signal = new AbortController().signal;
+    await expect(loadSearch(query, signal, {})).resolves.toBe('Server failed');
+    await expect(loadSearch(query, signal, {})).resolves.toBe('Index unavailable');
+  });
+});
+
 describe('search completions', () => {
   it('round-trips quoted completions while preserving the rest of the query', () => {
     const pending = pendingFilter('note project:pcp -task:"Fix lo')!;
