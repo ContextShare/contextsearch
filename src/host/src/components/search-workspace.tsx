@@ -3,6 +3,8 @@ import Link from 'next/link';
 import { Monitor, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { uiAuthHeaders } from '@/lib/client-auth';
+import { sendPrivateJson } from '@/lib/client-request';
+import { useUiRead } from '@/components/account-snapshot';
 import { refreshComponentSettings, useComponentSettingsState } from '@/lib/use-component-settings';
 import { keywordPattern, scopeLabels, searchScopes, type SearchHit, type SearchMode, type SearchResults, type SearchScope } from '@/lib/search-options';
 import { searchUrl, SessionSearch } from './session-search';
@@ -32,83 +34,62 @@ function ResultSection({ section, hits, pattern }: { section: Exclude<SearchScop
 
 type SearchProps = { q: string; scope: SearchScope; mode: SearchMode };
 
+export async function loadSearch(query: SearchProps, signal: AbortSignal, headers: Record<string, string>): Promise<SearchResults | string> {
+  const response = await sendPrivateJson('/api/v1/search', 'POST', query, headers, signal);
+  const body = await response.json();
+  if (!signal.aborted && (body.code === 'SEARCH_DISABLED' || [401,403].includes(response.status))) refreshComponentSettings();
+  // A scoped 503 still contains usable sibling counts and retry details.
+  if ((response.ok || response.status === 503) && body.counts) return body;
+  return typeof body.error === 'string' && body.error ? body.error : 'Unable to load search results. Check the search service and try again.';
+}
+
 export function SearchWorkspace(props: SearchProps) {
   const { settings, failed } = useComponentSettingsState();
   const [anonymous, setAnonymous] = useState(false);
-  const [visible, setVisible] = useState(true);
-  useEffect(() => {
-    const check = () => setVisible(!document.hidden);
-    check();
-    document.addEventListener('visibilitychange', check);
-    return () => document.removeEventListener('visibilitychange', check);
-  }, []);
   useEffect(() => {
     if (settings || failed) return;
     const auth = uiAuthHeaders();
     setAnonymous(!auth.Authorization && !auth['X-PCP-CSRF']);
   }, [settings, failed]);
 
-  // A preference change invalidates the current results and any pending suggestions.
-  if (settings) {
-    const enabled = settings.components.filter(item => item.enabled).map(item => item.id);
-    const enhanced = enabled.includes('contextsearch');
-    const scopes = searchScopes.filter(s => {
-      if (s === 'approvals') return settings.editable && enabled.includes('contextapproval');
-      if (s === 'stats') return settings.editable && enabled.includes('contextstats');
-      if (s === 'artifacts') return enabled.includes('contextartifacts');
-      if (s === 'rules') return settings.editable && enabled.includes('contextrules');
-      return true;
-    });
-    return <ActiveSearch key={enabled.join(',')} {...props} mode={enhanced ? props.mode : 'keyword'}
-      visible={visible} enhanced={enhanced} scopes={scopes} />;
-  }
-  return <div className="space-y-4 px-4 py-8 sm:px-6">
-    <h1 className="text-2xl font-semibold">Search PCP</h1>
-    {failed ? <p role="alert">Search is unavailable.{' '}
-      <button type="button" className="underline" onClick={refreshComponentSettings}>Retry</button></p>
-    : anonymous ? <Link className="underline" href="/login?next=/search">Sign in to search</Link>
-    : <p role="status">Loading search…</p>}
-  </div>;
-}
-
-function ActiveSearch({ q, scope, mode, visible, enhanced, scopes }: SearchProps & {
-  visible: boolean; enhanced: boolean; scopes: SearchScope[];
-}) {
-  const [data, setData] = useState<SearchResults | null>(null);
-  const [error, setError] = useState('');
-  const [retry, setRetry] = useState(0);
+  const {q, scope} = props;
+  const enabled = settings?.components.filter(item => item.enabled).map(item => item.id) ?? [];
+  const enhanced = enabled.includes('contextsearch');
+  const mode = enhanced ? props.mode : 'keyword';
   let parsed: SearchQuery | undefined;
   let syntaxError: string | undefined;
   if (q && q.length <= 500) {
     try { parsed = parseSearch(q); } catch (err) { syntaxError = (err as Error).message; }
   }
   const valid = !!parsed;
-  useEffect(() => {
-    if (!visible) { setData(null); setError(''); return; }
-    if (!valid) return;
-    const controller = new AbortController();
-    async function load() {
-      try {
-        const response = await fetch('/api/v1/search', { method: 'POST', cache: 'no-store', signal: controller.signal,
-          headers: { 'Content-Type': 'application/json', ...uiAuthHeaders() }, body: JSON.stringify({ q, scope, mode }) });
-        const body = await response.json();
-        if (body.code === 'SEARCH_DISABLED' || [401,403].includes(response.status)) refreshComponentSettings();
-        // A scoped 503 still contains usable sibling counts and retry details.
-        if (!response.ok && !(response.status === 503 && body.counts)) throw new Error(body.error || 'Unable to load search results.');
-        if (!controller.signal.aborted) setData(body);
-      } catch (err) {
-        if (!controller.signal.aborted) setError(err instanceof Error ? err.message : 'Unable to load search results.');
-      }
-    }
-    void load();
-    return () => controller.abort();
-  }, [q, scope, mode, valid, retry, visible]);
+  // Reset the results and suggestions when preferences change, but keep the original reader.
+  const key = settings && valid ? JSON.stringify([q, scope, mode, enabled]) : null;
+  const search = useUiRead(key, (_, signal, headers) => loadSearch({q, scope, mode}, signal, headers));
+
+  if (!settings) return <div className="space-y-4 px-4 py-8 sm:px-6">
+    <h1 className="text-2xl font-semibold">Search PCP</h1>
+    {failed ? <p role="alert">Search is unavailable.{' '}
+      <button type="button" className="underline" onClick={refreshComponentSettings}>Retry</button></p>
+    : anonymous ? <Link className="underline" href="/login?next=/search">Sign in to search</Link>
+    : <p role="status">Loading search…</p>}
+  </div>;
+
+  const scopes = searchScopes.filter(s => {
+    if (s === 'approvals') return settings.editable && enabled.includes('contextapproval');
+    if (s === 'stats') return settings.editable && enabled.includes('contextstats');
+    if (s === 'artifacts') return enabled.includes('contextartifacts');
+    if (s === 'rules') return settings.editable && enabled.includes('contextrules');
+    return true;
+  });
+  const data = typeof search.data === 'string' ? undefined : search.data;
+  const error = search.failed ? 'Unable to load search results. Check your sign-in and connection.' :
+    typeof search.data === 'string' ? search.data : '';
   const alert = error || Object.values(data?.categoryErrors ?? {}).join(' ');
   const pattern = (indexedWords = false) => new RegExp(`(${parsed?.text ? keywordPattern(parsed.text, indexedWords) : '(?!)'})`, 'iu');
   const linkClass = (active: boolean) => `block rounded-md px-3 py-2 text-sm ${active ? 'bg-sky-100 font-semibold text-sky-900 dark:bg-sky-950 dark:text-sky-200' : 'hover:bg-slate-100 dark:hover:bg-slate-800'}`;
   return <div className="mx-auto max-w-6xl space-y-5 px-4 py-6 sm:px-6">
     <h1 className="text-2xl font-semibold">Search PCP</h1>
-    <SessionSearch query={q} scope={scope} mode={mode} showFilters />
+    <SessionSearch key={enabled.join(',')} query={q} scope={scope} mode={mode} showFilters />
     {!!parsed?.filters.length && <div aria-label="Active filters" className="flex flex-wrap gap-2">
       {parsed.filters.map(({ start, end }) => {
         const label = q.slice(start, end);
@@ -138,7 +119,7 @@ function ActiveSearch({ q, scope, mode, visible, enhanced, scopes }: SearchProps
         {!valid ? <p role="status">{syntaxError || (q ? 'Use at most 500 characters.' : 'Enter a keyword or choose a filter.')}</p> : <>
           <p role="status" className="break-words text-sm text-slate-600 dark:text-slate-300">{!data && !error ? 'Searching…'
             : data?.counts[scope] === 0 ? 'No matches.' : parsed?.text ? `Results for “${parsed.text}”` : 'Filtered results'}</p>
-          {alert && <p role="alert" className="rounded-md border p-3 text-sm">{alert} <button className="underline" onClick={() => { setError(''); setData(null); setRetry(n => n + 1); }}>Try again</button></p>}
+          {alert && <p role="alert" className="rounded-md border p-3 text-sm">{alert} <button className="underline" onClick={search.refresh}>Try again</button></p>}
           {data && data.counts[scope] === undefined && <p role="status">That resource is unavailable. <Link
             className="underline" href={searchUrl(q, 'all', mode)}>Search all</Link></p>}
           {data && scopes.map(section => {

@@ -1,6 +1,7 @@
 'use client';
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
-import { uiAuthHeaders } from '@/lib/client-auth';
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { sendPrivateJson } from '@/lib/client-request';
+import { useUiRead } from '@/components/account-snapshot';
 import { useComponentEnabled } from '@/lib/use-component-settings';
 import { useRouter } from 'next/navigation';
 import { Folder, ListChecks, Monitor, Plus, Search } from 'lucide-react';
@@ -39,39 +40,26 @@ function ActiveSearch({ query = '', scope = 'all', mode = 'keyword', label = 'Se
   const input = useRef<HTMLInputElement>(null);
   const [value, setValue] = useState(query);
   const [enabled, setEnabled] = useState(false);
-  const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
   const [active, setActive] = useState(-1);
-  const open = enabled && suggestions.length > 0;
+  const q = value.trimStart();
+  const queryScope = useMemo(() => enabled && q ? {q, scope} : null, [enabled, q, scope]);
+  const { data: suggestions = [] } = useUiRead(queryScope,
+    async (body, signal, headers): Promise<Suggestion[]> => {
+      const response = await sendPrivateJson('/api/v1/search/suggestions', 'POST', body, headers, signal);
+      if (!response.ok) return [];
+      const { suggestions } = await response.json();
+      return Array.isArray(suggestions) ? suggestions : [];
+    }, { delayMs: 200 });
+  const open = suggestions.length > 0;
 
   useEffect(() => {
-    const q = value.trimStart();
-    if (!enabled || !q) return;
-    const controller = new AbortController();
-    const timer = window.setTimeout(async () => {
-      try {
-        const response = await fetch('/api/v1/search/suggestions', {
-          method: 'POST', cache: 'no-store', signal: controller.signal,
-          headers: { 'Content-Type': 'application/json', ...uiAuthHeaders() },
-          body: JSON.stringify({ q, scope }),
-        });
-        if (!response.ok) return;
-        const { suggestions: items } = await response.json() as { suggestions: Suggestion[] };
-        if (!controller.signal.aborted && Array.isArray(items)) setSuggestions(items);
-      } catch {
-        // Completions are optional; a failed or cancelled request must not block search.
-      }
-    }, 200);
-    return () => { window.clearTimeout(timer); controller.abort(); };
-  }, [value, scope, enabled]);
-
-  useEffect(() => {
-    if (open && active >= 0) listRef.current?.children[active]?.scrollIntoView({ block: 'nearest' });
+    if (!open) setActive(-1);
+    else if (active >= 0) listRef.current?.children[active]?.scrollIntoView({ block: 'nearest' });
   }, [open, active]);
 
   function dismiss() {
     setEnabled(false);
     setActive(-1);
-    setSuggestions([]);
   }
 
   function navigate(text: string) {
@@ -86,7 +74,6 @@ function ActiveSearch({ query = '', scope = 'all', mode = 'keyword', label = 'Se
     setValue(text);
     onQueryChange?.(text);
     setActive(-1);
-    setSuggestions([]);
     setEnabled(true);
   }
 
