@@ -1,45 +1,27 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
-import { execFileSync } from 'node:child_process';
-import { randomBytes, randomUUID } from 'node:crypto';
-import postgres from 'postgres';
+import { randomBytes } from 'node:crypto';
+import { isolatedPostgres, type TestSql } from './isolated-postgres';
+import { authRequest, expectJson, loginFor, type Login } from './route-request';
 import config from '../search/config.json';
 
-const base = process.env.PCP_TEST_DATABASE_URL;
-const url = base ? new URL(base) : undefined;
-const enabled = !!url && /test/i.test(url.pathname) && (
-  ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) || /^pcp-dbtest-(?:\d+|local)-\d+-db$/.test(url.hostname)
-);
-type Browser = {sessionValue: string; csrfValue: string};
+const database = isolatedPostgres('search');
 type Handler = (request: NextRequest) => Promise<Response>;
 
-describe.skipIf(!enabled)('Search index boundaries (isolated PostgreSQL)', () => {
-  const database = 'pcp_test_search_' + randomUUID().replaceAll('-', '');
-  let raw: ReturnType<typeof postgres>;
-  let created = false;
-  let user: Browser, admin: Browser;
+describe.skipIf(!database.enabled)('Search index boundaries (isolated PostgreSQL)', () => {
+  let raw: TestSql;
+  let user: Login, admin: Login;
   let handlers: Record<string, Handler>;
   const group = 'search "members"';
 
   beforeAll(async () => {
-    if (!enabled || !url) throw new Error('Search tests require a disposable database');
-    const root = postgres(url.toString(), {max: 1});
-    try {
-      await root.unsafe(`CREATE DATABASE "${database}"`);
-      created = true;
-    } finally { await root.end(); }
-    url.pathname = '/' + database;
-    vi.stubEnv('DATABASE_URL', url.toString());
-    vi.stubEnv('PCP_SEARCH_ENABLED', 'true');
-    vi.stubEnv('PCP_SEARCH_URL', 'http://search.test');
-    vi.stubEnv('PCP_TEST_SEARCH_INDEX', '');
-    vi.stubEnv('PCP_SEARCH_DASHBOARDS_URL', 'https://dash.test/');
-    vi.stubEnv('PCP_OIDC_REQUIRED_GROUP', group);
-    vi.stubEnv('PCP_BREAK_GLASS_ADMIN_LOGIN', '0');
-    vi.stubEnv('PCP_INSTANCE_SECRET', randomBytes(32).toString('hex'));
-    const env = {...process.env, PCP_ADMIN_TOKEN: randomBytes(32).toString('hex')};
-    execFileSync(process.execPath, ['scripts/deploy-init.js'], {env, stdio: 'pipe', timeout: 20000});
-    raw = postgres(url.toString(), {onnotice() {}});
+    await database.create({
+      PCP_SEARCH_ENABLED: 'true', PCP_SEARCH_URL: 'http://search.test', PCP_TEST_SEARCH_INDEX: '',
+      PCP_SEARCH_DASHBOARDS_URL: 'https://dash.test/', PCP_OIDC_REQUIRED_GROUP: group,
+      PCP_BREAK_GLASS_ADMIN_LOGIN: '0', PCP_INSTANCE_SECRET: randomBytes(32).toString('hex'),
+    });
+    database.deploy(randomBytes(32).toString('hex'));
+    raw = database.connect();
     await raw`INSERT INTO users(id,oidc_issuer,oidc_sub,display_name,is_admin,groups_json) VALUES
       ('owner','https://id.test','one','Owner',false,jsonb_build_array(${group}::text)),
       ('admin','https://id.test','two','Admin',true,'[]')`;
@@ -55,9 +37,8 @@ describe.skipIf(!enabled)('Search index boundaries (isolated PostgreSQL)', () =>
     await raw`UPDATE sessions SET project_id='linked-project', task_id='linked-task' WHERE id='linked'`;
     await raw`INSERT INTO messages(id,session_id,ordinal,role,content,observed_at) VALUES
       ('m1','mine',1,'assistant','Private source',now()), ('m2','hidden',1,'user','Other message',now())`;
-    const {createWebSession} = await import('../src/lib/web-session');
-    user = await createWebSession('owner');
-    admin = await createWebSession('admin');
+    user = await loginFor('owner');
+    admin = await loginFor('admin');
     handlers = {
       status: (await import('../src/app/api/v1/search/status/route')).GET,
       quick: (await import('../src/app/api/v1/search/quick/route')).POST,
@@ -67,27 +48,13 @@ describe.skipIf(!enabled)('Search index boundaries (isolated PostgreSQL)', () =>
   }, 30000);
 
   afterEach(() => vi.unstubAllGlobals());
-  afterAll(async () => {
-    vi.unstubAllEnvs();
-    await raw?.end();
-    if (!created || !base) return;
-    const root = postgres(base, {max: 1});
-    try { await root.unsafe(`DROP DATABASE "${database}" WITH (FORCE)`); }
-    finally { await root.end(); }
-  });
+  afterAll(database.close);
 
-  async function call(route: string, status: number, browser: Browser | null = user,
+  function call(route: string, status: number, browser: Login | null = user,
     body: {q: string; scope?: string; mode?: string} = {q: 'sample'}) {
-    const req = new NextRequest('https://pcp.test/api/v1/search/' + route, {
-      method: route === 'status' ? 'GET' : 'POST',
-      headers: browser ? {cookie: '__Host-pcp_session=' + browser.sessionValue, 'X-PCP-CSRF': browser.csrfValue} : {},
-      body: route === 'status' ? undefined : JSON.stringify(body),
-    });
-    const response = await handlers[route](req);
-    expect(response.headers.get('cache-control')).toBe('private, no-store');
-    const json = await response.json();
-    expect(response.status, json.code).toBe(status);
-    return json;
+    const method = route === 'status' ? 'GET' : 'POST';
+    const req = authRequest('/api/v1/search/' + route, method, browser, method === 'GET' ? undefined : body);
+    return expectJson(handlers[route](req), status, 'private, no-store');
   }
   const coverage = () => Response.json({timed_out: false, _shards: {failed: 0}, hits: {total: {relation: 'eq', value: 1}},
     aggregations: {messages: {value: 1}, ready: {doc_count: 1}}, private: 'Internal metadata'});

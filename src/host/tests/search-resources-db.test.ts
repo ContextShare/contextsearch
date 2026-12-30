@@ -1,21 +1,14 @@
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { execFileSync } from 'node:child_process';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { randomBytes, randomUUID } from 'node:crypto';
-import postgres from 'postgres';
+import { isolatedPostgres, type TestSql } from './isolated-postgres';
 import type { UiActor } from '../src/lib/ui-auth';
 import type { SearchScope } from '../src/lib/search-options';
 import { parseSearch } from '../src/lib/search-query';
 
-const base = process.env.PCP_TEST_DATABASE_URL;
-const url = base ? new URL(base) : undefined;
-const enabled = url && /test/i.test(url.pathname) && (
-  ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) || /^pcp-dbtest-(?:\d+|local)-\d+-db$/.test(url.hostname)
-);
+const database = isolatedPostgres('resources');
 
-describe.skipIf(!enabled)('Core component catalog (isolated PostgreSQL)', () => {
-  const database = 'pcp_test_resources_' + randomUUID().replaceAll('-', '');
-  let raw: ReturnType<typeof postgres>;
-  let created = false;
+describe.skipIf(!database.enabled)('Core component catalog (isolated PostgreSQL)', () => {
+  let raw: TestSql;
   const owner: UiActor = {kind:'user', userId:'owner', displayName:'Owner', isAdmin:false};
   const admin: UiActor = {kind:'user', userId:'admin', displayName:'Admin', isAdmin:true};
   const approval = randomUUID(), file = randomUUID(), rule = randomUUID();
@@ -26,20 +19,13 @@ describe.skipIf(!enabled)('Core component catalog (isolated PostgreSQL)', () => 
     return searchResources(actor, query, searchFilters(query, actor), scope);
   }
   beforeAll(async () => {
-    if (!url || !enabled) throw new Error('Search tests require a disposable database');
-    const root = postgres(url.toString(), {max: 1});
-    try {
-      await root.unsafe(`CREATE DATABASE "${database}"`);
-      created = true;
-    } finally { await root.end(); }
-    url.pathname = '/' + database;
-    vi.stubEnv('DATABASE_URL', url.toString());
-    vi.stubEnv('PCP_SEARCH_ENABLED', 'false');
-    vi.stubEnv('PCP_OIDC_REQUIRED_GROUP', '');
-    for (const key of ['APPROVAL','RULES','ARTIFACTS','STATS']) vi.stubEnv('PCP_' + key + '_ENABLED', 'true');
-    const env = {...process.env, PCP_ADMIN_TOKEN: randomBytes(32).toString('hex')};
-    execFileSync(process.execPath, ['scripts/deploy-init.js'], {env, stdio: 'pipe', timeout: 20000});
-    raw = postgres(url.toString(), {onnotice() {}});
+    await database.create({
+      PCP_SEARCH_ENABLED: 'false', PCP_OIDC_REQUIRED_GROUP: '',
+      PCP_APPROVAL_ENABLED: 'true', PCP_RULES_ENABLED: 'true',
+      PCP_ARTIFACTS_ENABLED: 'true', PCP_STATS_ENABLED: 'true',
+    });
+    database.deploy(randomBytes(32).toString('hex'));
+    raw = database.connect();
     await raw`INSERT INTO users(id,oidc_issuer,oidc_sub,display_name,is_admin) VALUES
       ('owner','https://id.test','one','Owner',false), ('admin','https://id.test','two','Admin',true)`;
     await raw`INSERT INTO projects(id,canonical_key,display_name,owner_user_id)
@@ -81,14 +67,7 @@ describe.skipIf(!enabled)('Core component catalog (isolated PostgreSQL)', () => 
         VALUES ('owner',${rule},1,'Instruction','draft',repeat('f',64),'example')`;
     }
   }, 30000);
-  afterAll(async () => {
-    vi.unstubAllEnvs();
-    await raw?.end();
-    if (!created || !base) return;
-    const root = postgres(base, {max: 1});
-    try { await root.unsafe(`DROP DATABASE "${database}" WITH (FORCE)`); }
-    finally { await root.end(); }
-  });
+  afterAll(database.close);
 
   it('finds live resources even with the optional index disabled and returns no private body text', async () => {
     const data = await search('Needle');
