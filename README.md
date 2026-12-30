@@ -8,7 +8,7 @@ The full application imports the reviewed [host sources](src/host) and their
 tests from the versioned package. The core build verifies every destination
 and checksum before compiling. Host modules run inside the authenticated
 application with its existing database, authorization and audit boundaries.
-The plain build excludes these modules. Core 0.4.75 or newer in the 0.4
+The plain build excludes these modules. Core 0.4.78 or newer in the 0.4
 series supports this integration.
 
 The original implementation and history through
@@ -19,7 +19,7 @@ tests from the packaged sources against a disposable database.
 
 ## Library entry point
 
-Version 0.2.1 is a zero-dependency ES module for Node.js 22. It combines
+Version 0.2.2 is a zero-dependency ES module for Node.js 22. It combines
 keyword and related session rankings and calculates an exact union count
 when the search provider supplies enough information.
 

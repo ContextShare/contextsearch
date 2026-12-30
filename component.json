@@ -1,6 +1,6 @@
 {
   "id": "contextsearch",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "contract": "search.fusion.v1",
   "core": ">=0.4.34 <0.5.0",
   "scopes": [],
@@ -12,6 +12,6 @@
   "disabled": "Keep the core search ranking and return authorized keyword results.",
   "integration": {
     "contract": "contextshare.host.v1",
-    "core": ">=0.4.75 <0.5.0"
+    "core": ">=0.4.78 <0.5.0"
   }
 }
