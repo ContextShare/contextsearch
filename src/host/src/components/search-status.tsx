@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { ChevronDown, Database, ExternalLink, RefreshCw } from 'lucide-react';
 import { formatBytes } from '@cdk/format';
 import { useVisibleRead } from '@cdk/visible-read';
-import { uiAuthHeaders } from '@/lib/client-auth';
+import { sameUiAccount, uiAuthHeaders } from '@/lib/client-auth';
 import { refreshComponentSettings } from '@/lib/use-component-settings';
 import type { IndexOperations, SearchStatus } from '@/lib/search-status-contract';
 
@@ -65,10 +65,7 @@ export function SearchIndexStatus() {
   const [expanded, setExpanded] = useState(true);
   const { data, loading, failed, refresh } = useVisibleRead<SearchStatus>('search-status', async signal => {
     const auth = uiAuthHeaders();
-    function current() {
-      const now = uiAuthHeaders();
-      return auth.Authorization === now.Authorization && auth['X-PCP-CSRF'] === now['X-PCP-CSRF'];
-    }
+    const current = () => sameUiAccount(auth);
     const response = await fetch('/api/v1/search/status', {
       cache: 'no-store', redirect: 'error', signal, headers: auth,
     });

@@ -5,7 +5,7 @@ import { Pager } from '@cdk/pager';
 import { useVisibleRead } from '@cdk/visible-read';
 import { button as action } from '@cdk/styles';
 import { RefreshCw } from 'lucide-react';
-import { uiAuthHeaders } from '@/lib/client-auth';
+import { sameUiAccount, uiAuthHeaders } from '@/lib/client-auth';
 import type { TaskIndexPage } from '@/lib/task-search-index';
 
 export function TaskIndex({taskId}: {taskId: string}) {
@@ -21,12 +21,8 @@ function IndexPage({taskId}: {taskId: string}) {
     if (!response.ok) throw Error();
     const data: TaskIndexPage = await response.json();
     if (data.taskId !== taskId || data.page !== page || !Array.isArray(data.rows)) throw Error();
-    return { data, current() {
-      const now = uiAuthHeaders();
-      return !!headers['X-PCP-CSRF'] && headers['X-PCP-CSRF'] === now['X-PCP-CSRF'] &&
-        headers.Authorization === now.Authorization;
-    } };
-  });
+    return { data, current: () => !!headers['X-PCP-CSRF'] && sameUiAccount(headers) };
+  }, { timeoutMs: 15_000 });
   const reset = page > 1 && snapshot?.rows.length === 0;
   useEffect(() => {
     if (reset) setPage(1);
