@@ -19,7 +19,7 @@ tests from the packaged sources against a disposable database.
 
 ## Library entry point
 
-Version 0.2.3 is a zero-dependency ES module for Node.js 22. It combines
+Version 0.2.4 is a zero-dependency ES module for Node.js 22. It combines
 keyword and related session rankings and calculates an exact union count
 when the search provider supplies enough information.
 
