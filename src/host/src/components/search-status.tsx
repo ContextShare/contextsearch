@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { ChevronDown, Database, ExternalLink, RefreshCw } from 'lucide-react';
+import { formatBytes } from '@cdk/format';
 import { uiAuthHeaders } from '@/lib/client-auth';
 import { refreshComponentSettings } from '@/lib/use-component-settings';
 import type { IndexOperations, SearchStatus } from '@/lib/search-status-contract';
@@ -23,14 +24,6 @@ function Coverage({label, value, total, unit}: {label: string; value?: number; t
   </div>;
 }
 
-function storeSize(bytes: number | null) {
-  if (bytes === null) return 'Unknown';
-  const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB'];
-  let value = bytes, unit = 0;
-  while (value >= 1024 && unit < units.length - 1) { value /= 1024; unit++; }
-  return value.toLocaleString(undefined, {maximumFractionDigits: 1}) + ' ' + units[unit];
-}
-
 function Operations({data}: {data: IndexOperations}) {
   const number = (value: number | null) => value?.toLocaleString() ?? 'Unknown';
   const health = data.health === 'green' ? ['Green', 'All shards are allocated.', 'text-emerald-700 dark:text-emerald-300']
@@ -40,7 +33,7 @@ function Operations({data}: {data: IndexOperations}) {
   const metrics = [
     ['Active / total shards', number(data.active_shards) + ' / ' + number(data.total_shards)],
     ['Unassigned shards', number(data.unassigned_shards)],
-    ['Index storage', storeSize(data.store_bytes)],
+    ['Index storage', data.store_bytes == null ? 'Unknown' : formatBytes(data.store_bytes)],
     ['Documents', number(data.documents)],
     ['Deleted documents', number(data.deleted_documents)],
     ['Shard queries', number(data.search_queries)],
