@@ -1,13 +1,11 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, expect, it } from 'vitest';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { isolatedPostgres, type TestSql } from './isolated-postgres';
+import { postgresSuite, type TestSql } from './isolated-postgres';
 import type { UiActor } from '../src/lib/ui-auth';
 import type { SearchScope } from '../src/lib/search-options';
 import { parseSearch } from '../src/lib/search-query';
 
-const database = isolatedPostgres('resources');
-
-describe.skipIf(!database.enabled)('Core component catalog (isolated PostgreSQL)', () => {
+postgresSuite('resources', 'Core component catalog (isolated PostgreSQL)', database => {
   let raw: TestSql;
   const owner: UiActor = {kind:'user', userId:'owner', displayName:'Owner', isAdmin:false};
   const admin: UiActor = {kind:'user', userId:'admin', displayName:'Admin', isAdmin:true};
@@ -67,7 +65,6 @@ describe.skipIf(!database.enabled)('Core component catalog (isolated PostgreSQL)
         VALUES ('owner',${rule},1,'Instruction','draft',repeat('f',64),'example')`;
     }
   }, 30000);
-  afterAll(database.close);
 
   it('finds live resources even with the optional index disabled and returns no private body text', async () => {
     const data = await search('Needle');

@@ -1,14 +1,13 @@
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 import { randomBytes } from 'node:crypto';
-import { isolatedPostgres, type TestSql } from './isolated-postgres';
-import { authRequest, expectJson, loginFor, type Login } from './route-request';
+import { postgresSuite, type TestSql } from './isolated-postgres';
+import { authRequest, expectJson, loginFor, loginPair, type Login } from './route-request';
 import config from '../search/config.json';
 
-const database = isolatedPostgres('search');
 type Handler = (request: NextRequest) => Promise<Response>;
 
-describe.skipIf(!database.enabled)('Search index boundaries (isolated PostgreSQL)', () => {
+postgresSuite('search', 'Search index boundaries (isolated PostgreSQL)', database => {
   let raw: TestSql;
   let user: Login, admin: Login;
   let handlers: Record<string, Handler>;
@@ -37,8 +36,7 @@ describe.skipIf(!database.enabled)('Search index boundaries (isolated PostgreSQL
     await raw`UPDATE sessions SET project_id='linked-project', task_id='linked-task' WHERE id='linked'`;
     await raw`INSERT INTO messages(id,session_id,ordinal,role,content,observed_at) VALUES
       ('m1','mine',1,'assistant','Private source',now()), ('m2','hidden',1,'user','Other message',now())`;
-    user = await loginFor('owner');
-    admin = await loginFor('admin');
+    [user, admin] = await loginPair(loginFor, 'owner', 'admin');
     handlers = {
       status: (await import('../src/app/api/v1/search/status/route')).GET,
       quick: (await import('../src/app/api/v1/search/quick/route')).POST,
@@ -48,7 +46,6 @@ describe.skipIf(!database.enabled)('Search index boundaries (isolated PostgreSQL
   }, 30000);
 
   afterEach(() => vi.unstubAllGlobals());
-  afterAll(database.close);
 
   function call(route: string, status: number, browser: Login | null = user,
     body: {q: string; scope?: string; mode?: string} = {q: 'sample'}) {
@@ -228,11 +225,8 @@ describe.skipIf(!database.enabled)('Search index boundaries (isolated PostgreSQL
 
   async function taskIndex(status: number, query = 'task_id=linked-task') {
     const {GET} = await import('../src/app/api/v1/search/task-index/route');
-    const response = await GET(new NextRequest('https://pcp.test/api/v1/search/task-index?' + query,
-      {headers: {cookie: '__Host-pcp_session=' + user.sessionValue}}));
-    expect(response.headers.get('cache-control')).toBe('private, no-store');
-    expect(response.status).toBe(status);
-    return response.json();
+    const req = authRequest('/api/v1/search/task-index?' + query, 'GET', user, undefined, {}, false);
+    return expectJson(GET(req), status, 'private, no-store');
   }
 
   const document = () => Response.json({timed_out: false, _shards: {failed: 0},
