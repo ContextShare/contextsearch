@@ -1,6 +1,6 @@
 {
   "name": "@contextshare/contextsearch",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Search owns enhanced results, suggestions, index status, the task index, ranking and the OpenSearch worker.",
   "private": true,
   "type": "module",
